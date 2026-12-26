@@ -1,0 +1,2 @@
+# Keep log fixtures byte-for-byte identical on Windows
+backend/tests/fixtures/** -text

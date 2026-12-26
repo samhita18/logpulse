@@ -3,10 +3,10 @@
 
 Usage:
     # Run Day 1 Multi-Agent analysis directly on extracted OpenStack CSV (52,311 rows):
-    python3 scripts/demo_day1_analysis.py --csv processed/openstack.csv --dataset openstack --run-id openstack_52k
+    python3 scripts/demo_day1_analysis.py --csv data/processed/openstack.csv --dataset openstack --run-id openstack_52k
 
     # Or run full ingestion + Day 1 Multi-Agent analysis on a raw log file:
-    python3 scripts/demo_day1_analysis.py --input raw/openstack_normal1.log --run-id openstack_raw_demo
+    python3 scripts/demo_day1_analysis.py --input data/raw/openstack_normal1.log --run-id openstack_raw_demo
 """
 import argparse
 import hashlib

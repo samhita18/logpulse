@@ -1,7 +1,10 @@
 """Tests verifying built-in OpenStack, HDFS, and BGL extraction parity and known-format detection."""
 import csv
 import importlib.util
+import os
 from pathlib import Path
+
+import pytest
 
 from app.core.constants import CANONICAL_FIELDS
 from app.parsers.builtin.configs import get_builtin_parser_configs
@@ -19,83 +22,72 @@ _spec.loader.exec_module(_legacy_mod)
 legacy_parse_line = _legacy_mod.parse_line
 
 
-def test_openstack_full_parity_with_processed_csv(tmp_path):
-    raw_openstack = REPO_ROOT / "raw" / "openstack_normal1.log"
-    ref_csv = REPO_ROOT / "processed" / "openstack.csv"
-    assert raw_openstack.exists() and ref_csv.exists()
+LOGHUB = Path(__file__).resolve().parent / "fixtures" / "loghub"
+FULL_OPENSTACK_LOG = Path(
+    os.environ.get("LOGPULSE_OPENSTACK_LOG", REPO_ROOT / "data" / "raw" / "openstack_normal1.log")
+)
 
-    openstack_cfg = next(c for c in get_builtin_parser_configs() if c.format_name == "openstack")
-    compiled = CompiledParser(openstack_cfg)
 
+def _builtin(format_name: str) -> CompiledParser:
+    return CompiledParser(next(c for c in get_builtin_parser_configs() if c.format_name == format_name))
+
+
+def _text(value) -> str:
+    return "" if value is None else str(value)
+
+
+@pytest.mark.parametrize(
+    "dataset, filename",
+    [("openstack", "OpenStack_2k.log"), ("hdfs", "HDFS_2k.log"), ("bgl", "BGL_2k.log")],
+)
+def test_builtin_parser_matches_reference_on_real_logs(dataset, filename):
+    """The config-driven parser must give the same fields as the hand-written one on 2,000 real Loghub lines."""
+    compiled = _builtin(dataset)
+    lines = (LOGHUB / filename).read_text(encoding="utf-8", errors="replace").splitlines()
+    assert len(lines) == 2000
+
+    for number, line in enumerate(lines, 1):
+        expected = legacy_parse_line(dataset, line, "parity", filename, number)
+        actual = compiled.parse_record(line, "parity", filename, number)
+        for column in CANONICAL_FIELDS:
+            assert _text(actual[column]) == _text(expected[column]), f"{dataset}: {column} differs at line {number}"
+
+
+@pytest.mark.skipif(
+    not FULL_OPENSTACK_LOG.exists(),
+    reason="needs the full 15 MB openstack_normal1.log from Loghub in data/raw/ (see README)",
+)
+def test_openstack_full_file_parity(tmp_path):
+    """Same check on the complete 52,312-line file, through the real file-extraction path."""
     out_csv = tmp_path / "openstack.csv"
-    out_rej = tmp_path / "openstack.rejects.jsonl"
-    out_prof = tmp_path / "openstack.profile.json"
-
     profile = extract_file_with_parsers(
-        input_path=raw_openstack,
+        input_path=FULL_OPENSTACK_LOG,
         output_csv_path=out_csv,
-        rejection_file_path=out_rej,
-        profile_json_path=out_prof,
-        parsers=[compiled],
+        rejection_file_path=tmp_path / "openstack.rejects.jsonl",
+        profile_json_path=tmp_path / "openstack.profile.json",
+        parsers=[_builtin("openstack")],
         run_id="openstack_normal1",
     )
-
     assert profile["input_lines"] == 52312
     assert profile["parsed"] == 52311
     assert profile["rejected"] == 1
 
-    # Row-by-row exact comparison against processed/openstack.csv
-    with out_csv.open("r", encoding="utf-8", newline="") as f_new, ref_csv.open(
-        "r", encoding="utf-8", newline=""
-    ) as f_ref:
-        r_new = csv.DictReader(f_new)
-        r_ref = csv.DictReader(f_ref)
-        assert list(r_new.fieldnames or []) == CANONICAL_FIELDS
-        assert list(r_ref.fieldnames or []) == CANONICAL_FIELDS
+    with FULL_OPENSTACK_LOG.open("r", encoding="utf-8", errors="replace") as f:
+        raw_lines = [line.rstrip("\r\n") for line in f]
 
-        checked = 0
-        for row_new, row_ref in zip(r_new, r_ref):
-            assert row_new == row_ref, f"Mismatch at line {row_ref['line_number']}"
+    checked = 0
+    with out_csv.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        assert list(reader.fieldnames or []) == CANONICAL_FIELDS
+        for row in reader:
+            number = int(row["line_number"])
+            expected = legacy_parse_line(
+                "openstack", raw_lines[number - 1], "openstack_normal1", FULL_OPENSTACK_LOG.name, number
+            )
+            for column in CANONICAL_FIELDS:
+                assert row[column] == _text(expected[column]), f"{column} differs at line {number}"
             checked += 1
-        assert checked == 52311
-
-
-def test_hdfs_extraction_parity():
-    raw_hdfs = REPO_ROOT / "raw" / "HDFS.log"
-    assert raw_hdfs.exists()
-
-    hdfs_cfg = next(c for c in get_builtin_parser_configs() if c.format_name == "hdfs")
-    compiled = CompiledParser(hdfs_cfg)
-
-    with raw_hdfs.open("r", encoding="utf-8", errors="replace") as f:
-        lines = [next(f).rstrip("\r\n") for _ in range(150)]
-
-    for idx, line in enumerate(lines, 1):
-        expected = legacy_parse_line("hdfs", line, "hdfs_test", "HDFS.log", idx)
-        actual = compiled.parse_record(line, "hdfs_test", "HDFS.log", idx)
-        for col in CANONICAL_FIELDS:
-            exp_val = "" if expected[col] is None else str(expected[col])
-            act_val = "" if actual[col] is None else str(actual[col])
-            assert act_val == exp_val, f"HDFS mismatch on {col} at line {idx}"
-
-
-def test_bgl_extraction_parity():
-    raw_bgl = REPO_ROOT / "BGL" / "BGL.log"
-    assert raw_bgl.exists()
-
-    bgl_cfg = next(c for c in get_builtin_parser_configs() if c.format_name == "bgl")
-    compiled = CompiledParser(bgl_cfg)
-
-    with raw_bgl.open("r", encoding="utf-8", errors="replace") as f:
-        lines = [next(f).rstrip("\r\n") for _ in range(150)]
-
-    for idx, line in enumerate(lines, 1):
-        expected = legacy_parse_line("bgl", line, "bgl_test", "BGL.log", idx)
-        actual = compiled.parse_record(line, "bgl_test", "BGL.log", idx)
-        for col in CANONICAL_FIELDS:
-            exp_val = "" if expected[col] is None else str(expected[col])
-            act_val = "" if actual[col] is None else str(actual[col])
-            assert act_val == exp_val, f"BGL mismatch on {col} at line {idx}"
+    assert checked == 52311
 
 
 def test_known_format_detection_all_builtins(test_env):

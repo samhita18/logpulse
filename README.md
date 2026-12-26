@@ -1,5 +1,7 @@
 # LogPulse: LLM-Assisted Log Intelligence Platform
 
+[![CI](https://github.com/samhita18/logpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/samhita18/logpulse/actions/workflows/ci.yml)
+
 **Bosch hackathon · team project**
 
 Logs from real systems come in dozens of formats, and the useful signal (a service starting to fail, an error spreading across components) is buried in millions of lines. LogPulse takes **any log file**, learns how to parse it, finds anomalies, groups them into incidents, forecasts what is about to go wrong, and recommends what an engineer should check, with every claim tied back to evidence in the log.
@@ -59,7 +61,7 @@ docker compose up --build     # frontend :3000 · API :8000/docs · PostgreSQL �
 
 Without Docker: `./scripts/run_local.sh` (SQLite and local background tasks).
 Command line: `python scripts/demo_day2_analysis.py --input <log file>`, which runs raw log → Day 1 → Day 2.
-Tests: `cd backend && python -m pytest -q` (43 tests).
+Tests: `cd backend && python -m pytest -q`. They run on real Loghub samples included in the repo, so no download is needed: 43 pass and 1 is skipped. The skipped one checks the parser on the complete 52,312-line OpenStack file; put `openstack_normal1.log` from Loghub in `data/raw/` to run it too.
 
 More detail is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DAY2.md`](docs/DAY2.md).
 

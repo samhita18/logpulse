@@ -3,7 +3,7 @@
 
 Usage:
     # Built-in format (zero LLM calls):
-    python3 scripts/demo_pipeline.py --input raw/openstack_normal1.log --run-id openstack_demo
+    python3 scripts/demo_pipeline.py --input data/raw/openstack_normal1.log --run-id openstack_demo
 
     # Unseen custom format (uses configured MISTRAL_API_KEY / LLM_PROVIDER in .env):
     python3 scripts/demo_pipeline.py --input backend/tests/fixtures/custom_app_sample.log --run-id custom_1

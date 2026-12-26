@@ -20,6 +20,8 @@ from app.models.analysis import (
 from app.models.processing_job import ProcessingJob
 from app.models.uploaded_file import UploadedFile
 from app.orchestration.execution import execute_analysis_run
+from app.parsers.builtin.configs import get_builtin_parser_configs
+from app.parsers.generic import CompiledParser, extract_file_with_parsers
 from app.services.anomaly_detection.isolation_forest import train_and_score_isolation_forest
 from app.services.anomaly_detection.scoring import combine_candidate_anomalies
 from app.services.anomaly_detection.statistical import robust_z_score, run_statistical_and_trend_detectors
@@ -32,7 +34,6 @@ from app.services.feature_engineering.selection import profile_available_metrics
 from app.services.feature_engineering.windows import build_window_features
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
-REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class MockAgentLLMProvider(BaseLLMProvider):
@@ -378,31 +379,34 @@ def test_langgraph_multi_agent_e2e_and_api_endpoints(client, test_env, tmp_path,
     assert sse.status_code == 200 and "data:" in sse.text
 
 
-def test_real_openstack_processed_dataset_detects_known_failures(test_env, monkeypatch):
-    """Run Day 1 Multi-Agent pipeline over a slice of real processed/openstack.csv containing known failures."""
-    monkeypatch.setenv("LOGPULSE_OFFLINE_EMBEDDINGS", "1")
-    ref_csv = REPO_ROOT / "processed" / "openstack.csv"
-    assert ref_csv.exists()
+def test_real_openstack_log_detects_known_failures(test_env, monkeypatch):
+    """Run the Day 1 pipeline on real OpenStack lines that contain known failures.
 
-    # Extract chronological slice covering normal start + image cache failure (03:19) + end token failure / 503 (06:25)
+    The fixture is 788 unedited lines of Loghub's openstack_normal1.log: the normal start,
+    the image-cache failure (03:19) and the token failure / HTTP 503 at the end (06:24-06:25).
+    """
+    monkeypatch.setenv("LOGPULSE_OFFLINE_EMBEDDINGS", "1")
+    raw_log = FIXTURES_DIR / "loghub" / "openstack_normal1_slice.log"
+
     sample_csv = test_env["data_dir"] / "processed" / "openstack_eval_slice.csv"
     sample_csv.parent.mkdir(parents=True, exist_ok=True)
-    with ref_csv.open("r", encoding="utf-8", newline="") as src, sample_csv.open("w", encoding="utf-8", newline="") as dst:
-        reader = csv.DictReader(src)
-        writer = csv.DictWriter(dst, fieldnames=CANONICAL_FIELDS)
-        writer.writeheader()
-        for idx, row in enumerate(reader, 1):
-            ts = row.get("timestamp") or ""
-            # First 600 normal lines + lines around 03:19:40-03:20:05 + final 150 lines (06:24-06:25)
-            if idx <= 600 or ("03:19:4" in ts) or ("06:24:" in ts) or ("06:25:" in ts):
-                writer.writerow(row)
+    openstack_cfg = next(c for c in get_builtin_parser_configs() if c.format_name == "openstack")
+    profile = extract_file_with_parsers(
+        input_path=raw_log,
+        output_csv_path=sample_csv,
+        rejection_file_path=sample_csv.with_suffix(".rejects.jsonl"),
+        profile_json_path=sample_csv.with_suffix(".profile.json"),
+        parsers=[CompiledParser(openstack_cfg)],
+        run_id="openstack_eval_slice",
+    )
+    assert profile["parsed"] >= 780
 
     mock_llm = MockAgentLLMProvider()
     with test_env["session_factory"]() as db:
         uf = UploadedFile(
             original_filename="openstack_normal1.log",
-            stored_path=str(REPO_ROOT / "raw" / "openstack_normal1.log"),
-            file_size=15000000,
+            stored_path=str(raw_log),
+            file_size=raw_log.stat().st_size,
             file_hash="os_slice",
             detected_format="openstack",
         )

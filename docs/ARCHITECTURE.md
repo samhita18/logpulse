@@ -113,7 +113,7 @@ npm run dev
 Built-in format (0 LLM calls):
 
 ```bash
-python3 scripts/demo_pipeline.py --input raw/openstack_normal1.log --run-id openstack_demo
+python3 scripts/demo_pipeline.py --input data/raw/openstack_normal1.log --run-id openstack_demo
 ```
 
 Unseen custom format with real Mistral Large (after putting your key in `.env`):
@@ -123,10 +123,10 @@ Unseen custom format with real Mistral Large (after putting your key in `.env`):
 python3 scripts/demo_pipeline.py --input backend/tests/fixtures/custom_app_sample.log --run-id custom_1
 
 # Day 1 Multi-Agent Anomaly & Early Warning Analysis (52k OpenStack CSV)
-python3 scripts/demo_day1_analysis.py --csv processed/openstack.csv --dataset openstack --run-id openstack_52k
+python3 scripts/demo_day1_analysis.py --csv data/processed/openstack.csv --dataset openstack --run-id openstack_52k
 
 # Or ingest raw log + run full Day 1 Multi-Agent workflow end-to-end
-python3 scripts/demo_day1_analysis.py --input raw/openstack_normal1.log --run-id openstack_raw
+python3 scripts/demo_day1_analysis.py --input data/raw/openstack_normal1.log --run-id openstack_raw
 ```
 
 ---
